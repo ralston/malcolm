@@ -1,0 +1,582 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>malcolm</title>
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+
+    body {
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      background: #0a0a0a;
+      color: #e0e0e0;
+      min-height: 100vh;
+    }
+
+    header { padding: 2rem 2rem 0.5rem; text-align: center; }
+    header h1 { font-size: 2rem; font-weight: 300; letter-spacing: 0.1em; color: #fff; }
+
+    nav {
+      display: flex; justify-content: center; gap: 1.5rem;
+      padding: 0.5rem 0 1rem;
+    }
+    nav a {
+      color: #666; text-decoration: none; font-size: 0.85rem;
+      padding-bottom: 2px; border-bottom: 2px solid transparent;
+      cursor: pointer; transition: color 0.2s, border-color 0.2s;
+    }
+    nav a.active { color: #ccc; border-bottom-color: #ccc; }
+    nav a:hover { color: #aaa; }
+
+    .page { display: none; }
+    .page.active { display: block; }
+
+    .search-bar {
+      max-width: 640px; margin: 1rem auto 1.5rem; padding: 0 2rem;
+      display: flex; gap: 0.5rem;
+    }
+    .search-bar input[type="text"] {
+      flex: 1; padding: 0.75rem 1rem; background: #1a1a1a;
+      border: 1px solid #333; border-radius: 8px; color: #fff;
+      font-size: 1rem; outline: none;
+    }
+    .search-bar input:focus { border-color: #555; }
+    .search-bar input::placeholder { color: #555; }
+
+    .search-options {
+      max-width: 640px; margin: 0 auto 1.5rem; padding: 0 2rem;
+      display: flex; gap: 1rem; align-items: center; font-size: 0.85rem; flex-wrap: wrap;
+    }
+    .search-options label {
+      display: flex; align-items: center; gap: 0.4rem; color: #888; cursor: pointer;
+    }
+    .search-options input[type="checkbox"] { accent-color: #666; }
+    .search-options input[type="text"] {
+      padding: 0.3rem 0.6rem; background: #1a1a1a; border: 1px solid #333;
+      border-radius: 4px; color: #ccc; font-size: 0.85rem; width: 180px; outline: none;
+    }
+    select {
+      background: #1a1a1a; border: 1px solid #333; color: #ccc;
+      border-radius: 4px; padding: 2px 4px;
+    }
+
+    /* Mode toggle (scenes vs clips) */
+    .mode-toggle {
+      display: inline-flex; border: 1px solid #333; border-radius: 6px; overflow: hidden;
+    }
+    .mode-toggle button {
+      padding: 0.25rem 0.7rem; background: #1a1a1a; color: #888;
+      border: none; font-size: 0.8rem; cursor: pointer; transition: background 0.15s, color 0.15s;
+    }
+    .mode-toggle button.active { background: #333; color: #fff; }
+
+    .status { text-align: center; color: #555; padding: 1rem; font-size: 0.85rem; }
+
+    .results {
+      max-width: 1200px; margin: 0 auto; padding: 0 2rem 4rem;
+      display: grid; grid-template-columns: repeat(auto-fill, minmax(340px, 1fr)); gap: 1.25rem;
+    }
+
+    .card {
+      background: #141414; border: 1px solid #222; border-radius: 10px;
+      overflow: hidden; transition: border-color 0.2s, transform 0.15s; cursor: pointer;
+    }
+    .card:hover { border-color: #444; transform: translateY(-2px); }
+    .card .thumb {
+      width: 100%; aspect-ratio: 16/9; object-fit: cover; background: #1a1a1a; display: block;
+    }
+    .card .info { padding: 0.75rem 1rem; }
+    .card .episode-name {
+      font-size: 0.8rem; color: #888; margin-bottom: 0.3rem;
+      white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+    }
+    .card .timecode {
+      font-size: 0.85rem; font-family: "SF Mono", "Fira Code", monospace;
+      color: #aaa; margin-bottom: 0.4rem;
+    }
+    .card .timecode .score { float: right; color: #555; font-size: 0.75rem; }
+    .card .transcript {
+      font-size: 0.8rem; color: #666; line-height: 1.4;
+      display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden;
+    }
+
+    /* Modals */
+    .modal-overlay {
+      display: none; position: fixed; inset: 0; background: rgba(0,0,0,0.85);
+      z-index: 100; align-items: center; justify-content: center;
+    }
+    .modal-overlay.active { display: flex; }
+    .modal {
+      background: #1a1a1a; border-radius: 12px; overflow: hidden;
+      max-width: 900px; width: 90vw; box-shadow: 0 20px 60px rgba(0,0,0,0.5);
+      max-height: 90vh; overflow-y: auto;
+    }
+    .modal video { width: 100%; display: block; }
+    .modal .modal-info { padding: 1rem 1.25rem; }
+    .modal .modal-info h3 { font-size: 0.9rem; font-weight: 500; color: #ccc; margin-bottom: 0.3rem; }
+    .modal .modal-info p { font-size: 0.8rem; color: #666; line-height: 1.5; }
+    .modal .modal-actions {
+      padding: 0.75rem 1.25rem; border-top: 1px solid #222; display: flex; gap: 0.75rem; flex-wrap: wrap;
+    }
+
+    .btn {
+      padding: 0.4rem 0.9rem; border: 1px solid #333; border-radius: 6px;
+      background: #222; color: #ccc; font-size: 0.8rem; cursor: pointer; transition: background 0.15s;
+    }
+    .btn:hover { background: #333; }
+    .btn.primary { background: #2a4a2a; border-color: #3a6a3a; }
+    .btn.primary:hover { background: #3a5a3a; }
+
+    /* Trim controls */
+    .trim-controls {
+      padding: 0.75rem 1.25rem; border-top: 1px solid #222;
+      display: flex; gap: 0.75rem; align-items: center; font-size: 0.8rem;
+    }
+    .trim-controls label { color: #888; }
+    .trim-controls input[type="number"] {
+      width: 70px; padding: 0.3rem 0.4rem; background: #111; border: 1px solid #333;
+      border-radius: 4px; color: #fff; font-size: 0.8rem; font-family: "SF Mono", monospace;
+      text-align: center;
+    }
+
+    /* Faces page */
+    .faces-controls {
+      max-width: 800px; margin: 1rem auto; padding: 0 2rem;
+      display: flex; gap: 0.75rem; align-items: center; flex-wrap: wrap;
+    }
+    .face-grid {
+      max-width: 1200px; margin: 1.5rem auto; padding: 0 2rem 4rem;
+      display: grid; grid-template-columns: repeat(auto-fill, minmax(280px, 1fr)); gap: 1rem;
+    }
+    .face-card {
+      background: #141414; border: 1px solid #222; border-radius: 10px;
+      overflow: hidden; text-align: center; padding-bottom: 0.75rem;
+    }
+    .face-samples {
+      display: grid;
+      grid-template-columns: repeat(4, 1fr);
+      gap: 2px;
+      background: #0a0a0a;
+    }
+    .face-samples img {
+      width: 100%; aspect-ratio: 1; object-fit: cover; background: #1a1a1a; display: block;
+    }
+    /* If only 1 sample, make it full width */
+    .face-samples img:only-child {
+      grid-column: 1 / -1;
+    }
+    .face-card .face-info { padding: 0.5rem 0.75rem; font-size: 0.8rem; color: #888; }
+    .face-card .face-count { font-size: 0.75rem; color: #555; }
+    .face-card input {
+      width: 80%; margin: 0.4rem auto 0; padding: 0.3rem 0.5rem;
+      background: #1a1a1a; border: 1px solid #333; border-radius: 4px;
+      color: #fff; font-size: 0.8rem; text-align: center; outline: none; display: block;
+    }
+    .face-card .labeled { color: #6a6; font-weight: 500; font-size: 0.85rem; margin-top: 0.3rem; }
+    .face-actions {
+      display: flex; gap: 0.4rem; padding: 0 0.75rem 0.25rem; align-items: center;
+    }
+    .face-actions input { flex: 1; margin: 0; }
+    .split-btn { font-size: 0.7rem; padding: 0.25rem 0.5rem; white-space: nowrap; }
+  </style>
+</head>
+<body>
+  <header><h1>malcolm</h1></header>
+  <nav>
+    <a class="active" data-page="search-page">search</a>
+    <a data-page="faces-page">faces</a>
+  </nav>
+
+  <!-- SEARCH PAGE -->
+  <div class="page active" id="search-page">
+    <div class="search-bar">
+      <input type="text" id="query" placeholder="describe a scene..." autofocus>
+    </div>
+    <div class="search-options">
+      <div class="mode-toggle">
+        <button class="active" data-mode="scenes">scenes</button>
+        <button data-mode="clips">clips</button>
+      </div>
+      <label><input type="checkbox" id="dialogue-only"> dialogue only</label>
+      <label>top <select id="top-k">
+        <option value="10" selected>10</option>
+        <option value="20">20</option>
+        <option value="50">50</option>
+      </select></label>
+      <label>characters <input type="text" id="characters" placeholder="e.g. Mark, Jeremy"></label>
+      <label>show <select id="show-filter"><option value="">all shows</option></select></label>
+    </div>
+    <div class="status" id="status"></div>
+    <div class="results" id="results"></div>
+  </div>
+
+  <!-- FACES PAGE -->
+  <div class="page" id="faces-page">
+    <div class="faces-controls">
+      <button class="btn primary" id="run-cluster">Cluster Faces</button>
+      <label style="color:#888;font-size:0.8rem;">strictness
+        <input type="range" id="cluster-eps" min="0.2" max="0.8" step="0.05" value="0.45"
+               style="width:100px;vertical-align:middle;">
+        <span id="cluster-eps-val" style="font-family:monospace;color:#aaa;">0.45</span>
+      </label>
+      <span class="status" id="faces-status"></span>
+    </div>
+    <div class="face-grid" id="face-grid"></div>
+  </div>
+
+  <!-- VIDEO MODAL (scene) -->
+  <div class="modal-overlay" id="modal-overlay">
+    <div class="modal">
+      <video id="modal-video" controls></video>
+      <div class="modal-info">
+        <h3 id="modal-title"></h3>
+        <p id="modal-transcript"></p>
+      </div>
+      <div class="modal-actions">
+        <button class="btn" id="modal-close">Close</button>
+        <button class="btn" id="modal-copy">Copy scene ID</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- CLIP MODAL (trim + export) -->
+  <div class="modal-overlay" id="clip-overlay">
+    <div class="modal">
+      <video id="clip-video" controls></video>
+      <div class="modal-info">
+        <h3 id="clip-title"></h3>
+      </div>
+      <div class="trim-controls">
+        <label>start <input type="number" id="trim-start" step="0.5" min="0"></label>
+        <label>end <input type="number" id="trim-end" step="0.5" min="0"></label>
+        <button class="btn" id="trim-preview">Preview</button>
+        <button class="btn primary" id="trim-export">Export clip</button>
+      </div>
+      <div class="modal-actions">
+        <button class="btn" id="clip-close">Close</button>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    let searchMode = 'scenes'; // or 'clips'
+
+    // --- Navigation ---
+    document.querySelectorAll('nav a').forEach(link => {
+      link.addEventListener('click', () => {
+        document.querySelectorAll('nav a').forEach(l => l.classList.remove('active'));
+        document.querySelectorAll('.page').forEach(p => p.classList.remove('active'));
+        link.classList.add('active');
+        document.getElementById(link.dataset.page).classList.add('active');
+      });
+    });
+
+    // --- Mode toggle ---
+    document.querySelectorAll('.mode-toggle button').forEach(btn => {
+      btn.addEventListener('click', () => {
+        document.querySelectorAll('.mode-toggle button').forEach(b => b.classList.remove('active'));
+        btn.classList.add('active');
+        searchMode = btn.dataset.mode;
+        // Dialogue search works in both modes now
+        doSearch();
+      });
+    });
+
+    // --- Search ---
+    const queryInput = document.getElementById('query');
+    const dialogueCheckbox = document.getElementById('dialogue-only');
+    const topKSelect = document.getElementById('top-k');
+    const charactersInput = document.getElementById('characters');
+    const showFilter = document.getElementById('show-filter');
+    const statusEl = document.getElementById('status');
+    const resultsEl = document.getElementById('results');
+
+    let searchTimeout = null;
+    queryInput.addEventListener('input', () => { clearTimeout(searchTimeout); searchTimeout = setTimeout(doSearch, 400); });
+    queryInput.addEventListener('keydown', (e) => { if (e.key === 'Enter') { clearTimeout(searchTimeout); doSearch(); } });
+    dialogueCheckbox.addEventListener('change', doSearch);
+    topKSelect.addEventListener('change', doSearch);
+    charactersInput.addEventListener('change', doSearch);
+    showFilter.addEventListener('change', doSearch);
+
+    async function doSearch() {
+      const q = queryInput.value.trim();
+      if (!q) { resultsEl.innerHTML = ''; statusEl.textContent = ''; return; }
+
+      statusEl.textContent = 'Searching...';
+      resultsEl.innerHTML = '';
+
+      const chars = charactersInput.value.trim();
+      const showVal = showFilter.value;
+
+      if (searchMode === 'clips') {
+        const params = new URLSearchParams({ q, top_k: topKSelect.value });
+        if (chars) params.set('characters', chars);
+        if (showVal) params.set('show', showVal);
+        if (dialogueCheckbox.checked) params.set('dialogue', 'true');
+        try {
+          const res = await fetch(`/api/search/clips?${params}`);
+          const data = await res.json();
+          if (data.length === 0) { statusEl.textContent = 'No results found.'; return; }
+          statusEl.textContent = `${data.length} clip results`;
+          renderClipResults(data);
+        } catch (err) { statusEl.textContent = `Error: ${err.message}`; }
+      } else {
+        const params = new URLSearchParams({ q, top_k: topKSelect.value, dialogue: dialogueCheckbox.checked });
+        if (chars) params.set('characters', chars);
+        if (showVal) params.set('show', showVal);
+        try {
+          const res = await fetch(`/api/search?${params}`);
+          const data = await res.json();
+          if (data.length === 0) { statusEl.textContent = 'No results found.'; return; }
+          statusEl.textContent = `${data.length} scene results`;
+          renderSceneResults(data);
+        } catch (err) { statusEl.textContent = `Error: ${err.message}`; }
+      }
+    }
+
+    function renderSceneResults(results) {
+      resultsEl.innerHTML = '';
+      for (const r of results) {
+        const card = document.createElement('div');
+        card.className = 'card';
+        card.innerHTML = `
+          <img class="thumb" src="/api/thumbnail/${r.scene_id}${r.best_frame_sec ? '?t='+r.best_frame_sec : ''}" alt="" loading="lazy">
+          <div class="info">
+            <div class="episode-name">${esc(r.episode_name)}</div>
+            <div class="timecode">${r.timecode_start} &ndash; ${r.timecode_end}<span class="score">${r.score}</span></div>
+            ${r.caption ? `<div class="transcript" style="color:#8a8;font-style:italic;">${esc(r.caption)}</div>` : ''}
+            ${r.transcript_snippet ? `<div class="transcript">${esc(r.transcript_snippet)}</div>` : ''}
+          </div>`;
+        card.addEventListener('click', () => openSceneModal(r));
+        resultsEl.appendChild(card);
+      }
+    }
+
+    function renderClipResults(results) {
+      resultsEl.innerHTML = '';
+      for (const r of results) {
+        const card = document.createElement('div');
+        card.className = 'card';
+        card.innerHTML = `
+          <img class="thumb" src="/api/frame?episode_id=${r.episode_id}&t=${r.timestamp_sec}" alt="" loading="lazy">
+          <div class="info">
+            <div class="episode-name">${esc(r.episode_name)}</div>
+            <div class="timecode">${r.timecode}<span class="score">${r.score}</span></div>
+          </div>`;
+        card.addEventListener('click', () => openClipModal(r));
+        resultsEl.appendChild(card);
+      }
+    }
+
+    // --- Scene modal ---
+    const modalOverlay = document.getElementById('modal-overlay');
+    const modalVideo = document.getElementById('modal-video');
+    const modalTitle = document.getElementById('modal-title');
+    const modalTranscript = document.getElementById('modal-transcript');
+
+    function openSceneModal(r) {
+      modalVideo.src = `/api/clip/${r.scene_id}`;
+      modalTitle.textContent = `${r.episode_name}  |  ${r.timecode_start} - ${r.timecode_end}`;
+      modalTranscript.textContent = r.transcript_snippet || '';
+      document.getElementById('modal-copy').dataset.sceneId = r.scene_id;
+      modalOverlay.classList.add('active');
+      modalVideo.play();
+    }
+
+    document.getElementById('modal-close').addEventListener('click', () => {
+      modalOverlay.classList.remove('active'); modalVideo.pause(); modalVideo.src = '';
+    });
+    modalOverlay.addEventListener('click', (e) => {
+      if (e.target === modalOverlay) { modalOverlay.classList.remove('active'); modalVideo.pause(); modalVideo.src = ''; }
+    });
+
+    document.getElementById('modal-copy').addEventListener('click', function() {
+      navigator.clipboard.writeText(this.dataset.sceneId);
+      this.textContent = 'Copied!';
+      setTimeout(() => { this.textContent = 'Copy scene ID'; }, 1500);
+    });
+
+    // --- Clip modal (trim + export) ---
+    const clipOverlay = document.getElementById('clip-overlay');
+    const clipVideo = document.getElementById('clip-video');
+    const clipTitle = document.getElementById('clip-title');
+    const trimStart = document.getElementById('trim-start');
+    const trimEnd = document.getElementById('trim-end');
+    let currentClipData = null;
+
+    function openClipModal(r) {
+      currentClipData = r;
+      // Default: 5 seconds around the matched frame
+      const defaultPad = 5;
+      const start = Math.max(0, r.timestamp_sec - defaultPad);
+      const end = r.timestamp_sec + defaultPad;
+
+      trimStart.value = start.toFixed(1);
+      trimEnd.value = end.toFixed(1);
+
+      clipVideo.src = `/api/export?episode_id=${r.episode_id}&start=${start}&end=${end}`;
+      clipTitle.textContent = `${r.episode_name}  |  ${r.timecode}`;
+      clipOverlay.classList.add('active');
+      clipVideo.play();
+    }
+
+    document.getElementById('trim-preview').addEventListener('click', () => {
+      if (!currentClipData) return;
+      const s = parseFloat(trimStart.value);
+      const e = parseFloat(trimEnd.value);
+      clipVideo.src = `/api/export?episode_id=${currentClipData.episode_id}&start=${s}&end=${e}`;
+      clipVideo.play();
+    });
+
+    document.getElementById('trim-export').addEventListener('click', () => {
+      if (!currentClipData) return;
+      const s = parseFloat(trimStart.value);
+      const e = parseFloat(trimEnd.value);
+      // Trigger a download
+      const a = document.createElement('a');
+      a.href = `/api/export?episode_id=${currentClipData.episode_id}&start=${s}&end=${e}`;
+      a.download = `${currentClipData.episode_name}_${s.toFixed(0)}s-${e.toFixed(0)}s.mp4`;
+      document.body.appendChild(a);
+      a.click();
+      document.body.removeChild(a);
+    });
+
+    document.getElementById('clip-close').addEventListener('click', () => {
+      clipOverlay.classList.remove('active'); clipVideo.pause(); clipVideo.src = '';
+      currentClipData = null;
+    });
+    clipOverlay.addEventListener('click', (e) => {
+      if (e.target === clipOverlay) {
+        clipOverlay.classList.remove('active'); clipVideo.pause(); clipVideo.src = '';
+        currentClipData = null;
+      }
+    });
+
+    document.addEventListener('keydown', (e) => {
+      if (e.key === 'Escape') {
+        modalOverlay.classList.remove('active'); modalVideo.pause(); modalVideo.src = '';
+        clipOverlay.classList.remove('active'); clipVideo.pause(); clipVideo.src = '';
+        currentClipData = null;
+      }
+    });
+
+    // --- Faces page ---
+    const runClusterBtn = document.getElementById('run-cluster');
+    const clusterEpsSlider = document.getElementById('cluster-eps');
+    const clusterEpsVal = document.getElementById('cluster-eps-val');
+    const facesStatus = document.getElementById('faces-status');
+    const faceGrid = document.getElementById('face-grid');
+
+    clusterEpsSlider.addEventListener('input', () => {
+      clusterEpsVal.textContent = clusterEpsSlider.value;
+    });
+
+    runClusterBtn.addEventListener('click', async () => {
+      facesStatus.textContent = 'Clustering faces...';
+      faceGrid.innerHTML = '';
+      runClusterBtn.disabled = true;
+      const eps = parseFloat(clusterEpsSlider.value);
+      try {
+        const res = await fetch(`/api/faces/cluster?eps=${eps}`, { method: 'POST' });
+        const clusters = await res.json();
+        if (clusters.error) { facesStatus.textContent = clusters.error; return; }
+        facesStatus.textContent = `${clusters.length} character clusters found`;
+        renderFaces(clusters);
+      } catch (err) { facesStatus.textContent = `Error: ${err.message}`; }
+      finally { runClusterBtn.disabled = false; }
+    });
+
+    function renderFaces(clusters) {
+      faceGrid.innerHTML = '';
+      for (const c of clusters) {
+        const card = document.createElement('div');
+        card.className = 'face-card';
+
+        // Build sample grid HTML
+        const samples = c.samples || [c.face_id];
+        const samplesHtml = `<div class="face-samples">${
+          samples.map(fid => `<img src="/api/faces/crop/${fid}" alt="" loading="lazy">`).join('')
+        }</div>`;
+
+        card.innerHTML = `
+          ${samplesHtml}
+          <div class="face-info">Cluster ${c.cluster_id}<div class="face-count">${c.count} appearances</div></div>
+          <div class="face-actions">
+            <input type="text" placeholder="character name" data-cluster-id="${c.cluster_id}">
+            <button class="btn split-btn" title="Split this cluster into smaller groups">split</button>
+          </div>`;
+
+        const input = card.querySelector('input');
+        input.addEventListener('keydown', async (e) => {
+          if (e.key !== 'Enter') return;
+          const label = input.value.trim();
+          if (!label) return;
+          try {
+            const res = await fetch('/api/faces/label', {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({ cluster_id: c.cluster_id, label }),
+            });
+            const data = await res.json();
+            if (data.ok) {
+              card.querySelector('.face-actions').innerHTML =
+                `<div class="labeled">${esc(label)}</div>`;
+            }
+          } catch (err) { facesStatus.textContent = `Error: ${err.message}`; }
+        });
+
+        card.querySelector('.split-btn').addEventListener('click', async () => {
+          try {
+            // Split with eps 0.15 tighter than whatever was used for clustering
+            const splitEps = Math.max(0.15, parseFloat(clusterEpsSlider.value) - 0.15);
+            facesStatus.textContent = `Splitting cluster ${c.cluster_id} (eps=${splitEps.toFixed(2)})...`;
+            const res = await fetch('/api/faces/split', {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({ cluster_id: c.cluster_id, eps: splitEps }),
+            });
+            const data = await res.json();
+            if (data.ok) {
+              // Remove old card, insert new sub-cluster cards
+              card.remove();
+              renderFaces(data.new_clusters);
+              facesStatus.textContent = `Split into ${data.new_clusters.length} sub-clusters`;
+            } else {
+              facesStatus.textContent = data.message || 'Could not split further';
+            }
+          } catch (err) { facesStatus.textContent = `Error: ${err.message}`; }
+        });
+
+        faceGrid.appendChild(card);
+      }
+    }
+
+    async function loadCharacters() {
+      try {
+        const res = await fetch('/api/faces/characters');
+        const chars = await res.json();
+        if (chars.length > 0) charactersInput.placeholder = chars.map(c => c.character_label).join(', ');
+      } catch {}
+    }
+    loadCharacters();
+
+    async function loadShows() {
+      try {
+        const res = await fetch('/api/shows');
+        const shows = await res.json();
+        for (const s of shows) {
+          const opt = document.createElement('option');
+          opt.value = s;
+          opt.textContent = s;
+          showFilter.appendChild(opt);
+        }
+      } catch {}
+    }
+    loadShows();
+
+    function esc(t) { const d = document.createElement('div'); d.textContent = t; return d.innerHTML; }
+  </script>
+</body>
+</html>

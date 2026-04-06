@@ -1,0 +1,57 @@
+[project]
+name = "malcolm"
+version = "0.1.0"
+description = "Semantic search over TV show episodes — find scenes by what they look like or what characters say"
+readme = "README.md"
+authors = [
+    { name = "ralston", email = "231297+ralston@users.noreply.github.com" }
+]
+requires-python = ">=3.12"
+dependencies = [
+    "open-clip-torch",
+    "insightface",
+    "onnxruntime",
+    "lancedb",
+    "torch",
+    "typer",
+    "pillow",
+    "tqdm",
+    "scikit-learn",
+    "pydantic",
+    "pydantic-settings",
+    "parakeet-mlx",
+    "scenedetect[opencv]",
+    "structlog",
+    "rich",
+    "pandas",
+    "mlx-vlm",
+]
+
+[project.optional-dependencies]
+dev = [
+    "pytest",
+    "basedpyright",
+    "ruff",
+]
+web = [
+    "fastapi",
+    "uvicorn[standard]",
+]
+
+[project.scripts]
+malcolm = "malcolm.cli:app"
+
+[build-system]
+requires = ["uv_build>=0.9.3,<0.10.0"]
+build-backend = "uv_build"
+
+[tool.ruff]
+target-version = "py312"
+line-length = 100
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "UP"]
+
+[tool.basedpyright]
+pythonVersion = "3.12"
+typeCheckingMode = "basic"
