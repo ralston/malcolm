@@ -382,7 +382,7 @@
       modalTranscript.textContent = r.transcript_snippet || '';
       document.getElementById('modal-copy').dataset.sceneId = r.scene_id;
       modalOverlay.classList.add('active');
-      modalVideo.play();
+      modalVideo.muted = false;
     }
 
     document.getElementById('modal-close').addEventListener('click', () => {
@@ -419,7 +419,7 @@
       clipVideo.src = `/api/export?episode_id=${r.episode_id}&start=${start}&end=${end}`;
       clipTitle.textContent = `${r.episode_name}  |  ${r.timecode}`;
       clipOverlay.classList.add('active');
-      clipVideo.play();
+      clipVideo.muted = false;
     }
 
     document.getElementById('trim-preview').addEventListener('click', () => {
@@ -427,7 +427,7 @@
       const s = parseFloat(trimStart.value);
       const e = parseFloat(trimEnd.value);
       clipVideo.src = `/api/export?episode_id=${currentClipData.episode_id}&start=${s}&end=${e}`;
-      clipVideo.play();
+      clipVideo.muted = false;
     });
 
     document.getElementById('trim-export').addEventListener('click', () => {

@@ -1,3 +1,4 @@
+import asyncio
 import io
 from pathlib import Path
 
@@ -177,7 +178,7 @@ async def export_clip(
     episode_path = Path(_resolve_media_path(ep_row.iloc[0]["file_path"]))
     tmp_path = Path(tempfile.mktemp(suffix=".mp4"))
 
-    extract_clip(episode_path, start, end, tmp_path, browser_compat=True)
+    await asyncio.to_thread(extract_clip, episode_path, start, end, tmp_path, browser_compat=True)
 
     return FileResponse(tmp_path, media_type="video/mp4",
                         background=_cleanup_task(tmp_path))
@@ -203,20 +204,23 @@ async def frame_thumbnail(
     with tempfile.NamedTemporaryFile(suffix=".jpg", delete=False) as tmp:
         tmp_path = tmp.name
 
-    subprocess.run(
-        [
-            "ffmpeg", "-ss", str(t),
-            "-i", episode_path,
-            "-vframes", "1",
-            "-vf", "scale=320:-1",
-            "-q:v", "4",
-            "-y", tmp_path,
-        ],
-        capture_output=True, check=True,
-    )
+    def _do_frame():
+        subprocess.run(
+            [
+                "ffmpeg", "-ss", str(t),
+                "-i", episode_path,
+                "-vframes", "1",
+                "-vf", "scale=320:-1",
+                "-q:v", "4",
+                "-y", tmp_path,
+            ],
+            capture_output=True, check=True,
+        )
+        data = Path(tmp_path).read_bytes()
+        Path(tmp_path).unlink(missing_ok=True)
+        return data
 
-    img_bytes = Path(tmp_path).read_bytes()
-    Path(tmp_path).unlink(missing_ok=True)
+    img_bytes = await asyncio.to_thread(_do_frame)
     return StreamingResponse(io.BytesIO(img_bytes), media_type="image/jpeg")
 
 
@@ -247,20 +251,23 @@ async def thumbnail(scene_id: str, t: float | None = None):
     with tempfile.NamedTemporaryFile(suffix=".jpg", delete=False) as tmp:
         tmp_path = tmp.name
 
-    subprocess.run(
-        [
-            "ffmpeg", "-ss", str(mid_sec),
-            "-i", episode_path,
-            "-vframes", "1",
-            "-vf", "scale=320:-1",
-            "-q:v", "4",
-            "-y", tmp_path,
-        ],
-        capture_output=True, check=True,
-    )
+    def _do_thumb():
+        subprocess.run(
+            [
+                "ffmpeg", "-ss", str(mid_sec),
+                "-i", episode_path,
+                "-vframes", "1",
+                "-vf", "scale=320:-1",
+                "-q:v", "4",
+                "-y", tmp_path,
+            ],
+            capture_output=True, check=True,
+        )
+        data = Path(tmp_path).read_bytes()
+        Path(tmp_path).unlink(missing_ok=True)
+        return data
 
-    img_bytes = Path(tmp_path).read_bytes()
-    Path(tmp_path).unlink(missing_ok=True)
+    img_bytes = await asyncio.to_thread(_do_thumb)
 
     return StreamingResponse(io.BytesIO(img_bytes), media_type="image/jpeg")
 
@@ -288,7 +295,7 @@ async def clip(scene_id: str):
     episode_path = Path(_resolve_media_path(ep_row.iloc[0]["file_path"]))
     tmp_path = Path(tempfile.mktemp(suffix=".mp4"))
 
-    extract_clip(episode_path, scene["start_sec"], scene["end_sec"], tmp_path, browser_compat=True)
+    await asyncio.to_thread(extract_clip, episode_path, scene["start_sec"], scene["end_sec"], tmp_path, browser_compat=True)
 
     return FileResponse(tmp_path, media_type="video/mp4",
                         background=_cleanup_task(tmp_path))
@@ -360,28 +367,31 @@ async def face_crop(face_id: str):
     with tempfile.NamedTemporaryFile(suffix=".jpg", delete=False) as tmp:
         tmp_path = tmp.name
 
-    subprocess.run(
-        [
-            "ffmpeg", "-ss", str(face["timestamp_sec"]),
-            "-i", episode_path,
-            "-vframes", "1",
-            "-q:v", "2",
-            "-y", tmp_path,
-        ],
-        capture_output=True, check=True,
-    )
+    def _do_crop():
+        subprocess.run(
+            [
+                "ffmpeg", "-ss", str(face["timestamp_sec"]),
+                "-i", episode_path,
+                "-vframes", "1",
+                "-q:v", "2",
+                "-y", tmp_path,
+            ],
+            capture_output=True, check=True,
+        )
 
-    from PIL import Image
-    img = Image.open(tmp_path).convert("RGB")
-    Path(tmp_path).unlink(missing_ok=True)
+        from PIL import Image
+        img = Image.open(tmp_path).convert("RGB")
+        Path(tmp_path).unlink(missing_ok=True)
 
-    bbox = [face["bbox_x1"], face["bbox_y1"], face["bbox_x2"], face["bbox_y2"]]
-    cropped = extract_face_crop(img, bbox)
+        bbox = [face["bbox_x1"], face["bbox_y1"], face["bbox_x2"], face["bbox_y2"]]
+        cropped = extract_face_crop(img, bbox)
 
-    buf = io.BytesIO()
-    cropped.save(buf, format="JPEG", quality=90)
-    buf.seek(0)
+        buf = io.BytesIO()
+        cropped.save(buf, format="JPEG", quality=90)
+        buf.seek(0)
+        return buf
 
+    buf = await asyncio.to_thread(_do_crop)
     return StreamingResponse(buf, media_type="image/jpeg")
 
 

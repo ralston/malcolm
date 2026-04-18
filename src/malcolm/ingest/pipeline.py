@@ -1,5 +1,8 @@
+import atexit
 import hashlib
+import os
 import re
+import signal
 import shutil
 import time
 from concurrent.futures import ThreadPoolExecutor
@@ -21,6 +24,47 @@ from malcolm.ingest.transcribe import TranscriptSegment, transcribe
 from malcolm.storage.db import MalcolmDB
 
 log = structlog.get_logger()
+
+
+def _get_memory_mb() -> dict[str, float]:
+    """Get current process memory usage in MB."""
+    import resource
+    rusage = resource.getrusage(resource.RUSAGE_SELF)
+    rss_mb = rusage.ru_maxrss / (1024 * 1024)  # macOS reports bytes
+    return {"rss_mb": round(rss_mb, 1), "pid": os.getpid()}
+
+
+def _reclaim_memory():
+    """Force reclaim of Python + Metal/MPS memory. Call between episodes."""
+    import gc
+    gc.collect()
+    try:
+        import torch
+        if torch.backends.mps.is_available():
+            torch.mps.empty_cache()
+    except Exception:
+        pass
+    try:
+        import mlx.core as mx
+        mx.clear_cache()
+    except Exception:
+        pass
+
+
+def _install_crash_handlers():
+    """Install handlers to log memory state on unexpected exit."""
+    def _on_exit():
+        mem = _get_memory_mb()
+        log.warning("process_exit", **mem)
+
+    def _on_sigterm(signum, frame):
+        mem = _get_memory_mb()
+        log.error("received_sigterm", signal=signum, **mem)
+        raise SystemExit(1)
+
+    atexit.register(_on_exit)
+    signal.signal(signal.SIGTERM, _on_sigterm)
+
 
 VIDEO_EXTENSIONS = {".mp4", ".mkv", ".avi", ".mov", ".webm", ".m4v"}
 
@@ -192,17 +236,6 @@ def _embed_and_index(prep: PrepResult, db: MalcolmDB, embedder: CLIPEmbedder,
     timings: dict[str, float] = {}
     t0 = time.monotonic()
 
-    # Register episode
-    db.add_episode(
-        episode_id=episode_id,
-        file_path=_make_relative_path(prep.video_path, ingest_root),
-        filename=prep.video_path.name,
-        duration_sec=prep.duration,
-        show=prep.info["show"],
-        season=prep.info["season"],
-        episode_number=prep.info["episode_number"],
-    )
-
     # Transcribe audio (parakeet uses MLX/Metal — must be on main thread)
     t = time.monotonic()
     audio_path = prep.tmp_dir / "audio.wav"
@@ -310,19 +343,26 @@ def _embed_and_index(prep: PrepResult, db: MalcolmDB, embedder: CLIPEmbedder,
     db.add_transcripts(transcript_records)
     timings["transcript_embed"] = time.monotonic() - t
 
-    # DB writes
-    t = time.monotonic()
-    # (writes already happened above inline, this captures any flush)
-    timings["db_writes"] = time.monotonic() - t
+    # Register episode last — marks it as complete so partial ingests get retried
+    db.add_episode(
+        episode_id=episode_id,
+        file_path=_make_relative_path(prep.video_path, ingest_root),
+        filename=prep.video_path.name,
+        duration_sec=prep.duration,
+        show=prep.info["show"],
+        season=prep.info["season"],
+        episode_number=prep.info["episode_number"],
+    )
 
     # Clean up temp files
     shutil.rmtree(prep.tmp_dir, ignore_errors=True)
 
     timings["total_embed"] = time.monotonic() - t0
     timing_str = " | ".join(f"{k}={v:.1f}s" for k, v in timings.items())
+    mem = _get_memory_mb()
     log.info("ingest_complete", episode_id=episode_id, scenes=len(scene_records),
              frames=len(frame_records), faces=len(face_records),
-             transcripts=len(transcript_records), timings=timing_str)
+             transcripts=len(transcript_records), timings=timing_str, **mem)
     return episode_id
 
 
@@ -350,6 +390,8 @@ def ingest_directory(directory: Path, db: MalcolmDB, embedder: CLIPEmbedder,
     While the GPU is embedding episode N, CPU preps episode N+1
     (frame extraction, scene detection, face detection, transcription).
     """
+    _install_crash_handlers()
+
     video_files = sorted(
         p for p in directory.rglob("*")
         if p.is_file() and p.suffix.lower() in VIDEO_EXTENSIONS and not p.name.startswith(".")
@@ -391,7 +433,7 @@ def ingest_directory(directory: Path, db: MalcolmDB, embedder: CLIPEmbedder,
     # GPU stage (CLIP embed + DB write) runs on main thread, consuming results as they arrive.
     import queue
 
-    prep_workers = min(3, len(to_ingest))
+    prep_workers = min(1, len(to_ingest))
     # Bounded queue: holds prepped episodes waiting for GPU. Limits memory to
     # at most prep_workers episodes of frames in RAM at once.
     prep_queue: queue.Queue[PrepResult | Exception] = queue.Queue(maxsize=prep_workers)
@@ -422,10 +464,16 @@ def ingest_directory(directory: Path, db: MalcolmDB, embedder: CLIPEmbedder,
 
             prep = result
             pbar.set_description(f"Embedding {prep.video_path.name}")
-            eid = _embed_and_index(prep, db, embedder, ingest_root=directory)
-            episode_ids.append(eid)
+            try:
+                eid = _embed_and_index(prep, db, embedder, ingest_root=directory)
+                episode_ids.append(eid)
+            except Exception:
+                log.exception("embed_failed", file=prep.video_path.name,
+                              episode_id=prep.episode_id)
 
             prep.images.clear()
+            del prep, result
+            _reclaim_memory()
             pbar.update(1)
 
     pbar.close()
